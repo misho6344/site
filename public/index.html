@@ -14,18 +14,46 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://noadframe.onrender.com/">
   <meta property="og:image" content="https://noadframe.onrender.com/assets/logo.png">
+  <meta property="og:image:alt" content="NoAdFrame — Watch. Enjoy. No Ads.">
+  <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NoAdFrame — Watch. Enjoy. No Ads.">
   <meta name="twitter:description" content="Discover movies, IMDb ratings, film details, genres and community conversations on NoAdFrame.">
   <meta name="twitter:image" content="https://noadframe.onrender.com/assets/logo.png">
+  <meta name="twitter:image:alt" content="NoAdFrame — Watch. Enjoy. No Ads.">
   <title>NoAdFrame — Watch. Enjoy. No Ads.</title>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "NoAdFrame",
-    "alternateName": "Watch. Enjoy. No Ads.",
-    "url": "https://noadframe.onrender.com/"
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://noadframe.onrender.com/#organization",
+        "name": "NoAdFrame",
+        "url": "https://noadframe.onrender.com/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://noadframe.onrender.com/assets/logo.png"
+        }
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://noadframe.onrender.com/#website",
+        "name": "NoAdFrame",
+        "alternateName": "Watch. Enjoy. No Ads.",
+        "url": "https://noadframe.onrender.com/",
+        "publisher": { "@id": "https://noadframe.onrender.com/#organization" },
+        "inLanguage": ["en", "ka"]
+      },
+      {
+        "@type": "WebPage",
+        "@id": "https://noadframe.onrender.com/#webpage",
+        "url": "https://noadframe.onrender.com/",
+        "name": "NoAdFrame — Watch. Enjoy. No Ads.",
+        "isPartOf": { "@id": "https://noadframe.onrender.com/#website" },
+        "about": { "@id": "https://noadframe.onrender.com/#organization" }
+      }
+    ]
   }
   </script>
   <link rel="icon" type="image/png" href="/assets/favicon.png">
