@@ -397,8 +397,7 @@ function auth(req, res, next) {
     clearSessionCookie(res);
     next(error.status ? error : httpError(401, "Your session has expired. Please log in again."));
   }
-}function optionalAuth(req, _res, next) {  try { req.user = readToken(req); } catch { req.user = null; }
-  next();
+}function optionalAuth(req, _res, next) {  try { req.user = readToken(req); } catch { req.user = null; }  next();
 }
 function adminOnly(req, _res, next) {
   next(isAdmin(req.user) ? undefined : httpError(403, "Administrator access required."));
@@ -797,8 +796,7 @@ app.get("/api/movies/categories", wrap(async (_req, res) => {
   } catch (error) {
     if (categoryResponseCache.data && Date.now() < categoryResponseCache.staleUntil) {      console.error("[CACHE] Serving stale movie categories after database error:", error.code || error.message);
       res.set("X-NoAdFrame-Cache", "STALE");      return res.json(categoryResponseCache.data);
-    }
-    throw error;
+    }    throw error;
   }
 }));
 
@@ -1197,8 +1195,7 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   res.type("html").send(seoShell({
     title: seoTitle,
     description: desc,    path: route,
-    image: m.poster_url,
-    graph: { "@context": "https://schema.org", "@graph": [graph, crumb] },
+    image: m.poster_url,    graph: { "@context": "https://schema.org", "@graph": [graph, crumb] },
     body,
     ogType: "video.movie"
   }));
@@ -1238,13 +1235,44 @@ app.get("/movies", wrap(async (_req, res) => {
   res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
   res.type("html").send(seoShell({ title, description, path: "/movies", body }));
 }));
-for (const [route, title, description, h1] of [
-  ["/genres", "Movie Genres — NoAdFrame", "Explore movie genres on NoAdFrame.", "Movie Genres"],
-  ["/about", "About NoAdFrame", "Learn about NoAdFrame and discover movies.", "About NoAdFrame"]
-]) app.get(route, (_req, res) => res.type("html").send(seoShell({
-  title, description, path: route,
-  body: "<section id='seoRouteFallback'><h1>" + h1 + "</h1><p>" + seoEsc(description) + "</p></section>"
-})));
+app.get("/genres", wrap(async (_req, res) => {
+  const title = "Movie Genres — NoAdFrame";
+  const description = "Explore movie genres, compare film ratings and discover movies by category on NoAdFrame.";
+  const [rows] = await pool.query(
+    "SELECT id, title_en, title_ka, release_year, imdb_rating, genre FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC"
+  );
+  const groups = new Map();
+  for (const movie of rows) {
+    for (const genre of String(movie.genre || "").split(",").map(value => value.trim()).filter(Boolean)) {
+      if (!groups.has(genre)) groups.set(genre, []);
+      groups.get(genre).push(movie);
+    }
+  }
+  const genreSections = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([genre, movies]) => {
+    const links = movies.slice(0, 12).map(movie => {
+      const route = "/movies/" + movie.id + "/" + seoSlug(movie.title_en || movie.title_ka);
+      const name = movie.title_ka ? movie.title_ka + " (" + movie.title_en + ")" : movie.title_en || movie.title_ka;
+      const facts = [movie.release_year ? String(movie.release_year) : "", movie.imdb_rating != null ? "IMDb " + Number(movie.imdb_rating).toFixed(1) : ""].filter(Boolean).join(" · ");
+      return '<li><a href="' + seoEsc(route) + '">' + seoEsc(name) + '</a>' + (facts ? ' <span>' + seoEsc(facts) + '</span>' : "") + '</li>';
+    }).join("");
+    return '<section class="seo-genre"><h2>' + seoEsc(genre) + ' (' + movies.length + ')</h2><ul>' + links + '</ul></section>';
+  }).join("");
+  const body = "<section id='seoRouteFallback'><h1>Movie Genres</h1><p>" + seoEsc(description) + "</p>"
+    + (genreSections || "<p>Genres are not available right now.</p>") + "</section>";
+  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
+  res.type("html").send(seoShell({ title, description, path: "/genres", body }));
+}));
+app.get("/about", (_req, res) => {
+  const title = "About NoAdFrame — Watch. Enjoy. No Ads.";
+  const description = "NoAdFrame is a movie discovery website for exploring film information, IMDb ratings, genres and community conversations.";
+  const body = "<section id='seoRouteFallback'><h1>About NoAdFrame</h1>"
+    + "<p>NoAdFrame helps visitors discover movies and explore film information in one place.</p>"
+    + "<p>Browse the catalogue by title, genre and release year, and review available IMDb ratings, posters, cast and director details.</p>"
+    + "<p>Movie pages provide information to help you decide what to watch. Video availability can vary by title.</p>"
+    + "<p>Explore the <a href='/movies'>movie catalogue</a> or browse <a href='/genres'>movie genres</a>.</p>"
+    + "</section>";
+  res.type("html").send(seoShell({ title, description, path: "/about", body }));
+});
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
