@@ -581,8 +581,25 @@ function embedFor(url) {
 
 const archiveVideoRequests = new Map();
 const archiveVideoUrls = new Map();
+const archiveVideoOriginals = new Map();
 const archiveVideoFallbacks = new Map();
 const archiveVideoErrors = new Map();
+const preconnectedMediaHosts = new Set();
+
+// Open the TCP/TLS connection to the media host before the first byte is requested,
+// so the first play and every later seek skip the handshake delay.
+function preconnectMediaHost(url) {
+  try {
+    const origin = new URL(url).origin;
+    if (preconnectedMediaHosts.has(origin)) return;
+    preconnectedMediaHosts.add(origin);
+    const link = document.createElement("link");
+    link.rel = "preconnect";
+    link.href = origin;
+    link.crossOrigin = "anonymous";
+    document.head.appendChild(link);
+  } catch { /* invalid URL: nothing to preconnect */ }
+}
 
 function isMobilePlayer() {
   return window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
@@ -596,9 +613,14 @@ function resolveArchiveVideo(identifier) {
     const request = api(`/api/archive-video?identifier=${encodeURIComponent(identifier)}`, { signal: controller.signal })
       .then(data => {
         const url = safeUrl(data.videoUrl);
+        const directUrl = safeUrl(data.directVideoUrl) || url;
         const fallback = safeUrl(data.archiveEmbedUrl);
         if (url) {
-          archiveVideoUrls.set(identifier, url);
+          // Play the direct storage URL (one redirect fewer on every range request);
+          // keep the stable archive.org URL as a retry target if it ever fails.
+          archiveVideoUrls.set(identifier, directUrl);
+          archiveVideoOriginals.set(identifier, url);
+          preconnectMediaHost(directUrl);
           if (fallback) archiveVideoFallbacks.set(identifier, fallback);
           archiveVideoErrors.delete(identifier);
         } else {
@@ -746,8 +768,10 @@ function startVideoPlayback(box, video) {
 }
 
 function renderPlayerSource(box, movie, source, { userInitiated = false, delayed = false } = {}) {
+  // A viewer who pressed play should get buffering ahead of time, so seeking does not stall.
+  const preload = userInitiated ? "auto" : "metadata";
   box.innerHTML = source.type === "video"
-    ? `<video class="player-media" controls playsinline webkit-playsinline preload="metadata" src="${esc(source.src)}"></video>`
+    ? `<video class="player-media" controls playsinline webkit-playsinline preload="${preload}" src="${esc(source.src)}"></video>`
     : `<iframe class="player-media" loading="eager" src="${esc(source.src)}" title="${esc(movie.title_en)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 
   if (isMobilePlayer()) {
@@ -763,6 +787,15 @@ function renderPlayerSource(box, movie, source, { userInitiated = false, delayed
     if (source.archiveId) {
       video.addEventListener("error", () => {
         if (!box.contains(video)) return;
+        // The direct storage URL can fail (node maintenance, stale redirect). Retry once
+        // with the stable archive.org URL before showing any failure to the viewer.
+        const original = source.originalSrc;
+        if (original && video.dataset.retriedOriginal !== "1" && video.currentSrc !== original) {
+          video.dataset.retriedOriginal = "1";
+          video.src = original;
+          video.load();
+          return;
+        }
         if (archiveVideoFallbacks.has(source.archiveId)) {
           showArchiveEmbedFallback(box, movie, source.archiveId);
         } else {
@@ -773,7 +806,7 @@ function renderPlayerSource(box, movie, source, { userInitiated = false, delayed
             "ვიდეოფაილი ვერ ჩაიტვირთა. შესაძლოა მისი კოდეკი ტელეფონის ბრაუზერს არ უჭერდეს მხარს."
           );
         }
-      }, { once: true });
+      });
     }
     const resumeAt = playbackPositions.get(String(movie.id));
     if (Number.isFinite(resumeAt) && resumeAt > 0) {
@@ -819,7 +852,12 @@ function mountPlayer({ userInitiated = false } = {}) {
   if (embed.type === "archive") {
     const cachedUrl = archiveVideoUrls.get(embed.identifier);
     if (cachedUrl) {
-      renderPlayerSource(box, movie, { type: "video", src: cachedUrl, archiveId: embed.identifier }, { userInitiated });
+      renderPlayerSource(box, movie, {
+        type: "video",
+        src: cachedUrl,
+        originalSrc: archiveVideoOriginals.get(embed.identifier),
+        archiveId: embed.identifier
+      }, { userInitiated });
       return;
     }
 
@@ -831,7 +869,12 @@ function mountPlayer({ userInitiated = false } = {}) {
     resolveArchiveVideo(embed.identifier).then(videoUrl => {
       if (!currentMovie || String(currentMovie.id) !== String(movie.id) || $("player") !== box) return;
       if (videoUrl) {
-        renderPlayerSource(box, movie, { type: "video", src: videoUrl, archiveId: embed.identifier }, {
+        renderPlayerSource(box, movie, {
+          type: "video",
+          src: videoUrl,
+          originalSrc: archiveVideoOriginals.get(embed.identifier),
+          archiveId: embed.identifier
+        }, {
           userInitiated,
           delayed: true
         });

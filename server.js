@@ -480,8 +480,30 @@ app.get("/api/archive-video", archiveVideoLimiter, wrap(async (req, res) => {
   const selectedCodec = codecInfo(selected);
   const name = selected.name.split("/").map(encodeURIComponent).join("/");
   const videoUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${name}`;
+  // archive.org's /download/ URL answers every request with a redirect to the storage
+  // node. The browser repeats that redirect for each range request, so each seek pays
+  // an extra round trip. Resolve the storage URL once here and cache it; if resolution
+  // fails, the stable archive.org URL is still returned and used.
+  let directVideoUrl = videoUrl;
+  try {
+    const probe = await fetch(videoUrl, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000)
+    });
+    const location = probe.headers.get("location");
+    if (location) {
+      const resolved = new URL(location, videoUrl).href;
+      if (/^https:\/\//i.test(resolved)) directVideoUrl = resolved;
+    }
+    await probe.body?.cancel();
+  } catch {
+    // Keep the stable URL; the browser will follow redirects itself.
+  }
+
   const payload = {
     videoUrl,
+    directVideoUrl,
     format: selected.format || null,
     codec: selectedCodec.hevc ? "hevc" : (selectedCodec.h264 ? "h264" : "unknown"),
     requiresHevc: selectedCodec.hevc,
