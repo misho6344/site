@@ -32,7 +32,9 @@ function isHttpUrl(value) {
 }
 function seoShell({title,description,path,image,graph,body="",noindex=false,ogType="website"}) {
  let html=fs.readFileSync(require("path").join(__dirname,"public","index.html"),"utf8");
- const canonical=seoUrl(path), safeTitle=seoEsc(title), safeDesc=seoEsc(description), safeImage=seoEsc(image||seoUrl("/assets/logo.png"));
+ const canonical=seoUrl(path), safeTitle=seoEsc(title), safeDesc=seoEsc(description);
+ const safeImage=seoEsc(isHttpUrl(image) ? image : seoUrl("/assets/logo.png"));
+ const imageAlt=seoEsc(title+" — NoAdFrame");
  const put=(re,tag)=>{html=re.test(html)?html.replace(re,tag):html.replace("</head>",tag+"\n</head>");};
  html=html.replace(/<title>.*?<\/title>/i,"<title>"+safeTitle+"</title>");
  html=html.replace(/<meta name="description"[^>]*>/i,'<meta name="description" content="'+safeDesc+'">');
@@ -44,12 +46,33 @@ function seoShell({title,description,path,image,graph,body="",noindex=false,ogTy
   [/<meta property="og:description"[^>]*>/i,'<meta property="og:description" content="'+safeDesc+'">'],
   [/<meta property="og:url"[^>]*>/i,'<meta property="og:url" content="'+seoEsc(canonical)+'">'],
   [/<meta property="og:image"[^>]*>/i,'<meta property="og:image" content="'+safeImage+'">'],
+  [/<meta property="og:image:alt"[^>]*>/i,'<meta property="og:image:alt" content="'+imageAlt+'">'],
   [/<meta name="twitter:card"[^>]*>/i,'<meta name="twitter:card" content="summary_large_image">'],
   [/<meta name="twitter:title"[^>]*>/i,'<meta name="twitter:title" content="'+safeTitle+'">'],
   [/<meta name="twitter:description"[^>]*>/i,'<meta name="twitter:description" content="'+safeDesc+'">'],
-  [/<meta name="twitter:image"[^>]*>/i,'<meta name="twitter:image" content="'+safeImage+'">']
+  [/<meta name="twitter:image"[^>]*>/i,'<meta name="twitter:image" content="'+safeImage+'">'],
+  [/<meta name="twitter:image:alt"[^>]*>/i,'<meta name="twitter:image:alt" content="'+imageAlt+'">']
  ]) put(re,tag);
- if(graph) html=html.replace("</head>",'<script id="pageStructuredData" type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script>\n</head>');
+
+ html=html.replace(/\s*<script type="application\/ld\+json">[\s\S]*?<\/script>/gi,"");
+ const extraNodes=Array.isArray(graph?.["@graph"]) ? graph["@graph"] : (graph ? [graph] : []);
+ const movieNode=extraNodes.find(node=>node?.["@type"]==="Movie");
+ if(movieNode) movieNode["@id"]=canonical+"#movie";
+ const pageType=path==="/movies" || path==="/genres" ? "CollectionPage" : path==="/about" ? "AboutPage" : "WebPage";
+ const website={"@type":"WebSite","@id":seoUrl("/")+"#website","name":"NoAdFrame","url":seoUrl("/")};
+ const page={"@type":pageType,"@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"isPartOf":{"@id":seoUrl("/")+"#website"}};
+ if(movieNode) page.mainEntity={"@id":canonical+"#movie"};
+ const nodes=[website,page,...extraNodes];
+ if(path!=="/") {
+   const labels={"/movies":"Movies","/genres":"Genres","/about":"About"};
+   const pageLabel=labels[path] || title;
+   nodes.push({"@type":"BreadcrumbList","itemListElement":[
+     {"@type":"ListItem","position":1,"name":"Home","item":seoUrl("/")},
+     {"@type":"ListItem","position":2,"name":pageLabel,"item":canonical}
+   ]});
+ }
+ const structuredData={"@context":"https://schema.org","@graph":nodes};
+ html=html.replace("</head>",'<script id="pageStructuredData" type="application/ld+json">'+JSON.stringify(structuredData).replace(/</g,"\\u003c")+'</script>\n</head>');
  if(body) html=html.replace('<main id="app">','<main id="app">'+body);
  return html;
 }
