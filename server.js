@@ -397,8 +397,7 @@ function auth(req, res, next) {
     clearSessionCookie(res);
     next(error.status ? error : httpError(401, "Your session has expired. Please log in again."));
   }
-}function optionalAuth(req, _res, next) {
-  try { req.user = readToken(req); } catch { req.user = null; }
+}function optionalAuth(req, _res, next) {  try { req.user = readToken(req); } catch { req.user = null; }
   next();
 }
 function adminOnly(req, _res, next) {
@@ -797,8 +796,7 @@ app.get("/api/movies/categories", wrap(async (_req, res) => {
     return res.json(data);
   } catch (error) {
     if (categoryResponseCache.data && Date.now() < categoryResponseCache.staleUntil) {      console.error("[CACHE] Serving stale movie categories after database error:", error.code || error.message);
-      res.set("X-NoAdFrame-Cache", "STALE");
-      return res.json(categoryResponseCache.data);
+      res.set("X-NoAdFrame-Cache", "STALE");      return res.json(categoryResponseCache.data);
     }
     throw error;
   }
@@ -1195,10 +1193,10 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
     + (m.actors ? '<p>Cast: ' + seoEsc(m.actors) + '</p>' : "")
     + '<nav aria-label="Movie navigation"><a href="/movies">Browse all movies</a> · <a href="/">Home</a></nav></section>';
 
-  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");  res.type("html").send(seoShell({
+  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
+  res.type("html").send(seoShell({
     title: seoTitle,
-    description: desc,
-    path: route,
+    description: desc,    path: route,
     image: m.poster_url,
     graph: { "@context": "https://schema.org", "@graph": [graph, crumb] },
     body,
@@ -1226,7 +1224,7 @@ app.get("/movies", wrap(async (_req, res) => {
       const poster = movie.poster_url && isHttpUrl(movie.poster_url)
         ? '<img src="' + seoEsc(movie.poster_url) + '" alt="' + seoEsc(name) + ' poster" width="90" height="135" loading="lazy">'
         : "";
-      const summary = String(movie.description || "").replace(/\\s+/g, " ").trim().slice(0, 240);
+      const summary = String(movie.description || "").replace(/\s+/g, " ").trim().slice(0, 240);
       return '<article class="seo-movie-item"><a href="' + seoEsc(route) + '">' + poster
         + '<h2>' + seoEsc(name) + '</h2></a><p>' + seoEsc(facts) + '</p>'
         + (summary ? '<p>' + seoEsc(summary) + '</p>' : "")
