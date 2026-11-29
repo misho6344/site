@@ -59,11 +59,12 @@ function seoShell({title,description,path,image,graph,body="",noindex=false,ogTy
  const movieNode=extraNodes.find(node=>node?.["@type"]==="Movie");
  if(movieNode) movieNode["@id"]=canonical+"#movie";
  const pageType=path==="/movies" || path==="/genres" ? "CollectionPage" : path==="/about" ? "AboutPage" : "WebPage";
- const website={"@type":"WebSite","@id":seoUrl("/")+"#website","name":"NoAdFrame","url":seoUrl("/")};
+ const organization={"@type":"Organization","@id":seoUrl("/")+"#organization","name":"NoAdFrame","url":seoUrl("/"),"logo":{"@type":"ImageObject","url":seoUrl("/assets/logo.png")}};
+ const website={"@type":"WebSite","@id":seoUrl("/")+"#website","name":"NoAdFrame","url":seoUrl("/"),"publisher":{"@id":seoUrl("/")+"#organization"}};
  const page={"@type":pageType,"@id":canonical+"#webpage","url":canonical,"name":title,"description":description,"isPartOf":{"@id":seoUrl("/")+"#website"}};
  if(movieNode) page.mainEntity={"@id":canonical+"#movie"};
- const nodes=[website,page,...extraNodes];
- if(path!=="/") {
+ const nodes=[organization,website,page,...extraNodes];
+ if(path!=="/" && !extraNodes.some(node=>node?.["@type"]==="BreadcrumbList")) {
    const labels={"/movies":"Movies","/genres":"Genres","/about":"About"};
    const pageLabel=labels[path] || title;
    nodes.push({"@type":"BreadcrumbList","itemListElement":[
