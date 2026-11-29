@@ -397,8 +397,7 @@ function auth(req, res, next) {
     clearSessionCookie(res);
     next(error.status ? error : httpError(401, "Your session has expired. Please log in again."));
   }
-}
-function optionalAuth(req, _res, next) {
+}function optionalAuth(req, _res, next) {
   try { req.user = readToken(req); } catch { req.user = null; }
   next();
 }
@@ -797,8 +796,7 @@ app.get("/api/movies/categories", wrap(async (_req, res) => {
     res.set("X-NoAdFrame-Cache", "MISS");
     return res.json(data);
   } catch (error) {
-    if (categoryResponseCache.data && Date.now() < categoryResponseCache.staleUntil) {
-      console.error("[CACHE] Serving stale movie categories after database error:", error.code || error.message);
+    if (categoryResponseCache.data && Date.now() < categoryResponseCache.staleUntil) {      console.error("[CACHE] Serving stale movie categories after database error:", error.code || error.message);
       res.set("X-NoAdFrame-Cache", "STALE");
       return res.json(categoryResponseCache.data);
     }
@@ -1195,10 +1193,9 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
     + '<p>' + seoEsc(summary) + '</p><p>' + seoEsc(details) + '</p>'
     + (m.director ? '<p>Director: ' + seoEsc(m.director) + '</p>' : "")
     + (m.actors ? '<p>Cast: ' + seoEsc(m.actors) + '</p>' : "")
-    + '<a href="#/movie/' + encodeURIComponent(String(m.id)) + '">Open movie</a></section>';
+    + '<nav aria-label="Movie navigation"><a href="/movies">Browse all movies</a> · <a href="/">Home</a></nav></section>';
 
-  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
-  res.type("html").send(seoShell({
+  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");  res.type("html").send(seoShell({
     title: seoTitle,
     description: desc,
     path: route,
@@ -1208,8 +1205,42 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
     ogType: "video.movie"
   }));
 }));
+app.get("/movies", wrap(async (_req, res) => {
+  const title = "Browse Movies — NoAdFrame";
+  const description = "Browse movies by title, genre, year and IMDb rating.";
+  let movieLinks = "";
+  if (databaseReady) {
+    const [movies] = await pool.query(
+      "SELECT id, title_en, title_ka, release_year, imdb_rating, genre, description, poster_url FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC LIMIT 100"
+    );
+    movieLinks = movies.map(movie => {
+      const route = "/movies/" + movie.id + "/" + seoSlug(movie.title_en || movie.title_ka);
+      const name = movie.title_ka
+        ? movie.title_ka + " (" + movie.title_en + ")"
+        : movie.title_en || movie.title_ka;
+      const facts = [
+        movie.release_year ? String(movie.release_year) : "",
+        movie.genre || "",
+        movie.imdb_rating != null ? "IMDb " + Number(movie.imdb_rating).toFixed(1) : ""
+      ].filter(Boolean).join(" · ");
+      const poster = movie.poster_url && isHttpUrl(movie.poster_url)
+        ? '<img src="' + seoEsc(movie.poster_url) + '" alt="' + seoEsc(name) + ' poster" width="90" height="135" loading="lazy">'
+        : "";
+      const summary = String(movie.description || "").replace(/\\s+/g, " ").trim().slice(0, 240);
+      return '<article class="seo-movie-item"><a href="' + seoEsc(route) + '">' + poster
+        + '<h2>' + seoEsc(name) + '</h2></a><p>' + seoEsc(facts) + '</p>'
+        + (summary ? '<p>' + seoEsc(summary) + '</p>' : "")
+        + '</article>';
+    }).join("");
+  }
+  const body = "<section id='seoRouteFallback'><h1>Browse Movies</h1>"
+    + "<p>" + seoEsc(description) + "</p>"
+    + (movieLinks ? "<div class='seo-movie-list'>" + movieLinks + "</div>" : "")
+    + "</section>";
+  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
+  res.type("html").send(seoShell({ title, description, path: "/movies", body }));
+}));
 for (const [route, title, description, h1] of [
-  ["/movies", "Browse Movies — NoAdFrame", "Browse movies by title, genre, year and IMDb rating.", "Browse Movies"],
   ["/genres", "Movie Genres — NoAdFrame", "Explore movie genres on NoAdFrame.", "Movie Genres"],
   ["/about", "About NoAdFrame", "Learn about NoAdFrame and discover movies.", "About NoAdFrame"]
 ]) app.get(route, (_req, res) => res.type("html").send(seoShell({
