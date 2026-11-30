@@ -1088,9 +1088,9 @@ function sitemapUrlEntry(route) {
 }
 function sitemapMovieEntry(movie) {
   const route = "/movies/" + movie.id + "/" + seoSlug(movie.title_en || movie.title_ka);
-  const createdAt = movie.created_at ? new Date(movie.created_at) : null;
-  const lastmod = createdAt && Number.isFinite(createdAt.getTime())
-    ? "<lastmod>" + createdAt.toISOString().slice(0, 10) + "</lastmod>"
+  const lastModifiedAt = movie.last_modified_at ? new Date(movie.last_modified_at) : null;
+  const lastmod = lastModifiedAt && Number.isFinite(lastModifiedAt.getTime())
+    ? "<lastmod>" + lastModifiedAt.toISOString().slice(0, 10) + "</lastmod>"
     : "";
   return "<url><loc>" + seoEsc(seoUrl(route)) + "</loc>" + lastmod + "</url>";
 }
@@ -1108,7 +1108,7 @@ app.get("/sitemap.xml", wrap(async (_req, res) => {
   const pageCount = Math.max(1, Math.ceil(total / SITEMAP_MOVIE_BATCH_SIZE));
 
   if (pageCount === 1) {
-    const [rows] = await pool.query("SELECT id, title_en, title_ka, created_at FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY id");
+    const [rows] = await pool.query("SELECT id, title_en, title_ka, COALESCE(content_updated_at, created_at) AS last_modified_at FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY id");
     const entries = [
       ...SITEMAP_STATIC_ROUTES.map(sitemapUrlEntry),
       ...rows.map(sitemapMovieEntry)
@@ -1132,7 +1132,7 @@ app.get(/^\/sitemap-movies-(\d+)\.xml$/, wrap(async (req, res) => {
   if (!Number.isSafeInteger(page) || page < 1) return res.status(404).type("text/plain").send("Sitemap page not found.");
   const offset = (page - 1) * SITEMAP_MOVIE_BATCH_SIZE;
   const [rows] = await pool.query(
-    "SELECT id, title_en, title_ka, created_at FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY id LIMIT ? OFFSET ?",
+    "SELECT id, title_en, title_ka, COALESCE(content_updated_at, created_at) AS last_modified_at FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY id LIMIT ? OFFSET ?",
     [SITEMAP_MOVIE_BATCH_SIZE, offset]
   );
   if (!rows.length) return res.status(404).type("text/plain").send("Sitemap page not found.");
