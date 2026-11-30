@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS movies (
   views INT UNSIGNED NOT NULL DEFAULT 0,
   video_views INT UNSIGNED NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  content_updated_at TIMESTAMP NULL DEFAULT NULL,
   INDEX idx_movies_rating (imdb_rating),
   INDEX idx_movies_year (release_year)
 );
