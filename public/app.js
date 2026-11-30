@@ -1130,7 +1130,7 @@ async function route(){
  home:["NoAdFrame — Watch. Enjoy. No Ads.","NoAdFrame helps you discover movies, IMDb ratings, film details, genres and community conversations.","/"],
  movies:["Browse Movies — NoAdFrame","Browse the NoAdFrame movie catalogue by title, genre, release year and IMDb rating.","/movies"],
  genres:["Movie Genres — NoAdFrame","Explore movie genres on NoAdFrame and discover films by category.","/genres"],
- about:["About NoAdFrame — Watch. Enjoy. No Ads.","Learn about NoAdFrame, a movie discovery website with IMDb ratings, film details and community comments.","/about"],
+ about:["About NoAdFrame — Movie Discovery, Ratings & Genres","Learn how NoAdFrame helps you discover movies, explore genres and ratings, view film details and join community conversations.","/about"],
  profile:["Your Profile — NoAdFrame","Manage your NoAdFrame account.","/",true],
  "reset-password":["Reset Password — NoAdFrame","Reset your NoAdFrame account password.","/",true]
  };
