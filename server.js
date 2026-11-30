@@ -1287,14 +1287,23 @@ app.get("/genres", wrap(async (_req, res) => {
   res.type("html").send(seoShell({ title, description, path: "/genres", body }));
 }));
 app.get("/about", (_req, res) => {
-  const title = "About NoAdFrame — Watch. Enjoy. No Ads.";
-  const description = "NoAdFrame is a movie discovery website for exploring film information, IMDb ratings, genres and community conversations.";
+  const title = "About NoAdFrame — Movie Discovery, Ratings & Genres";
+  const description = "Discover how NoAdFrame helps you explore movies, genres, IMDb ratings and film details, and join community conversations.";
   const body = "<section id='seoRouteFallback'><h1>About NoAdFrame</h1>"
-    + "<p>NoAdFrame helps visitors discover movies and explore film information in one place.</p>"
-    + "<p>Browse the catalogue by title, genre and release year, and review available IMDb ratings, posters, cast and director details.</p>"
-    + "<p>Movie pages provide information to help you decide what to watch. Video availability can vary by title.</p>"
-    + "<p>Explore the <a href='/movies'>movie catalogue</a> or browse <a href='/genres'>movie genres</a>.</p>"
+    + "<p>NoAdFrame is a movie discovery website built to make it easier to explore films and decide what to watch. Our goal is to bring movie information together in one clear, convenient place, including films that can be difficult to find in Georgian.</p>"
+    + "<p>Visitors can explore the catalogue, search for titles, browse by genre and release year, and use IMDb ratings to help compare films. Movie pages bring together available details such as the original and Georgian titles, release year, genres, poster, director, cast and synopsis.</p>"
+    + "<h2>Discover and explore films</h2>"
+    + "<p>The catalogue is designed for browsing as well as searching. You can filter movies by genre, year and minimum IMDb rating, and sort the results to find popular, highly rated or recently added titles. Each movie has its own page with the information currently available for that title.</p>"
+    + "<h2>Watch and participate</h2>"
+    + "<p>Where a video source is available, a movie page may include an integrated player. Video availability can vary by title and may change over time. You can also create an account and join the community by leaving comments on movie pages.</p>"
+    + "<h2>Help when you need it</h2>"
+    + "<p>The NoAdFrame AI Assistant can help you discover films, get recommendations and find answers to common questions about the website or playback. Available features and catalogue information may evolve as the website develops.</p>"
+    + "<h2>Ratings and information</h2>"
+    + "<p>IMDb ratings displayed on NoAdFrame are obtained through the OMDb data service; ratings are not invented by the website. Movie information and availability depend on the data and sources available for each title.</p>"
+    + "<p>Our aim is to keep movie discovery straightforward: explore the <a href='/movies'>movie catalogue</a>, browse <a href='/genres'>genres</a>, and find a film that suits your interests.</p>"
+    + "<p><strong>Ownership:</strong> NoAdFrame belongs to <strong>creator1</strong>.</p>"
     + "</section>";
+  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
   res.type("html").send(seoShell({ title, description, path: "/about", body }));
 });
 
