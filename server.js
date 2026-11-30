@@ -1321,6 +1321,17 @@ async function initializeDatabase(server) {
     // All operations in this block are safe to re-run (IF NOT EXISTS, INSERT IGNORE, or conditional UPDATE).
     await withDatabaseRetry(async () => {
       await initSchema(pool);
+      const [movieTimestampColumns]=await pool.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='movies' AND column_name='content_updated_at'"
+      );
+      if(!movieTimestampColumns.length){
+        try{
+          await pool.query("ALTER TABLE movies ADD COLUMN content_updated_at TIMESTAMP NULL DEFAULT NULL");
+          console.log("[DB MIGRATION] Added movies.content_updated_at column.");
+        }catch(error){
+          if(error.code!=="ER_DUP_FIELDNAME")throw error;
+        }
+      }
       await pool.query("CREATE TABLE IF NOT EXISTS site_banner (id TINYINT UNSIGNED NOT NULL PRIMARY KEY, image_url TEXT NULL, image_data MEDIUMBLOB NULL, mime_type VARCHAR(32) NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
       await pool.query("CREATE TABLE IF NOT EXISTS site_banners (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, legacy_source_id TINYINT UNSIGNED NULL UNIQUE, movie_id BIGINT UNSIGNED NULL, image_url TEXT NULL, image_data MEDIUMBLOB NULL, mime_type VARCHAR(32) NULL, is_active TINYINT(1) NOT NULL DEFAULT 0, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_site_banners_active_sort (is_active,sort_order), INDEX idx_site_banners_movie (movie_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
       await pool.query("INSERT IGNORE INTO site_banners (legacy_source_id,movie_id,image_url,image_data,mime_type,is_active,sort_order) SELECT 1,(SELECT id FROM movies ORDER BY views DESC,id DESC LIMIT 1),image_url,image_data,mime_type,1,0 FROM site_banner WHERE id=1 AND ((image_url IS NOT NULL AND image_url<>'') OR image_data IS NOT NULL)");
