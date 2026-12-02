@@ -243,6 +243,13 @@ const originAccessToken = process.env.ORIGIN_ACCESS_TOKEN || "";
 if (originAccessToken && originAccessToken.length < 32) {
   throw new Error("ORIGIN_ACCESS_TOKEN must contain at least 32 characters.");
 }
+// Production must be reached over HTTPS. Platform health probes run inside the container over plain HTTP, so probe paths are exempt.
+const httpsExemptPaths = new Set(["/api/health", "/api/ready", "/api/client-errors"]);
+app.use((req, res, next) => {
+  if (!production || req.secure || httpsExemptPaths.has(req.path)) return next();
+  if (req.method !== "GET" && req.method !== "HEAD") return res.status(403).json({ error: "HTTPS is required." });
+  res.redirect(308, "https://" + req.get("host") + req.originalUrl);
+});
 app.use((req, res, next) => {
   if (!production || !originAccessToken || req.path === "/api/health" || req.path === "/api/client-errors") return next();
   const received = Buffer.from(req.get("x-origin-access-token") || "");
@@ -315,7 +322,7 @@ app.use((req, _res, next) => {
   if (!csrfMatches(req.cookies[CSRF_COOKIE], csrf)) return next(httpError(403, "CSRF validation failed."));
   next();
 });
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -329,9 +336,15 @@ app.use((_req, res, next) => {
       "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://archive.org",
       "connect-src 'self'",
       "object-src 'none'",
-      "base-uri 'self'"
-    ].join("; ")
+      "base-uri 'self'",
+      "frame-ancestors 'none'"
+    ].join("; "),
+    // Clickjacking protection for legacy browsers, paired with frame-ancestors above.
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()"
   });
+  // HSTS is only meaningful on HTTPS responses.
+  if (req.secure) res.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   next();
 });
 app.use("/images", express.static(path.join(__dirname, "preview", "img"), {
@@ -341,6 +354,10 @@ app.use("/images", express.static(path.join(__dirname, "preview", "img"), {
   dotfiles: "deny"
 }));
 app.use(express.static(path.join(__dirname, "public"), { maxAge: "1h" }));
+// Browsers request /favicon.ico by default; serve the PNG icon that index.html also declares.
+app.get("/favicon.ico", (_req, res) => {
+  res.type("png").sendFile(path.join(__dirname, "public", "assets", "favicon.png"), { maxAge: "7d" });
+});
 app.use((req, res, next) => {
   const startedAt = Date.now();
   res.on("finish", () => {
@@ -364,11 +381,6 @@ app.use("/api", (req, res, next) => {
     retryable: true
   });
 });
-
-app.get("/api/health", healthLimiter, (_req, res) => {
-  res.json({ ok: true, database: databaseReady ? "ready" : "warming", databaseMode, backupConfigured: Boolean(process.env.ENZONIC_DATABASE_URL) });
-});
-
 
 /* ---------- helpers ---------- */
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -749,7 +761,6 @@ app.get("/api/movies", catalogueLimiter, wrap(async (req, res) => {
   const safeOffset = (safePage - 1) * limit;
   const [rows] = await pool.query(
     `SELECT m.*,
-       m.video_url AS source_url,
        CASE WHEN m.video_url IS NOT NULL AND m.video_url <> '' THEN 1 ELSE 0 END AS has_video_source
      FROM movies m WHERE ${clause} ORDER BY ${SORTS[req.query.sort] || SORTS.newest} LIMIT ? OFFSET ?`,
     [...params, limit, safeOffset]
@@ -772,7 +783,7 @@ async function getHomepageMovieSection(key,defaultRows){
   }catch{return defaultRows}
   if(!ids.length)return defaultRows;
   const [rows]=await pool.query(
-    "SELECT m.*,m.video_url AS source_url,CASE WHEN m.video_url IS NOT NULL AND m.video_url<>'' THEN 1 ELSE 0 END AS has_video_source FROM movies m WHERE m.id IN (?)",
+    "SELECT m.*,CASE WHEN m.video_url IS NOT NULL AND m.video_url<>'' THEN 1 ELSE 0 END AS has_video_source FROM movies m WHERE m.id IN (?)",
     [ids]
   );
   const byId=new Map(rows.map(movie=>[Number(movie.id),movie]));
@@ -789,15 +800,14 @@ app.get("/api/movies/categories", wrap(async (_req, res) => {
   try {
     const run = (order) => pool.query(
       `SELECT m.*,
-         m.video_url AS source_url,
-       CASE WHEN m.video_url IS NOT NULL AND m.video_url <> '' THEN 1 ELSE 0 END AS has_video_source
+         CASE WHEN m.video_url IS NOT NULL AND m.video_url <> '' THEN 1 ELSE 0 END AS has_video_source
        FROM movies m ORDER BY ${order} LIMIT 12`
     ).then(([rows]) => rows);
     const [popular, topRated, newReleases, [featuredRows]] = await Promise.all([
       run("m.views DESC, m.imdb_rating DESC"),
       run("m.imdb_rating DESC, m.views DESC"),
       run("m.release_year DESC, m.created_at DESC"),
-      pool.query("SELECT m.*, video_url AS source_url, CASE WHEN video_url IS NOT NULL AND video_url <> '' THEN 1 ELSE 0 END AS has_video_source FROM movies m WHERE (video_url IS NOT NULL AND video_url <> '') OR imdb_id IN ('tt12299608', 'tt14849194', 'tt33175825') ORDER BY views DESC, imdb_rating DESC LIMIT 2")
+      pool.query("SELECT m.*, CASE WHEN video_url IS NOT NULL AND video_url <> '' THEN 1 ELSE 0 END AS has_video_source FROM movies m WHERE (video_url IS NOT NULL AND video_url <> '') OR imdb_id IN ('tt12299608', 'tt14849194', 'tt33175825') ORDER BY views DESC, imdb_rating DESC LIMIT 2")
     ]);
 
     const [curatedPopular,curatedTopRated,curatedNewReleases]=await Promise.all([
@@ -840,7 +850,7 @@ app.get("/api/genres", wrap(async (_req, res) => {
 
 app.get("/api/movies/:id", wrap(async (req, res) => {
   const id = requireNumericId(req);
-  const [rows] = await pool.query("SELECT m.*, video_url AS source_url FROM movies m WHERE id = ?", [id]);
+  const [rows] = await pool.query("SELECT m.* FROM movies m WHERE id = ?", [id]);
   if (!rows.length) throw httpError(404, "Movie not found.");
   res.json({ movie: suppressRetiredVideos(rows)[0] });
 }));
@@ -954,11 +964,18 @@ CATALOG (title | Georgian title | year | IMDb | genres):
 ${catalog || "(the catalog is currently empty)"}`;
 }
 
+// Shown to visitors for any assistant failure. Provider and configuration details are logged server-side only.
+const AI_UNAVAILABLE_MESSAGE = "AI ასისტენტი ამჟამად მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ. (The AI assistant is temporarily unavailable. Please try again later.)";
+if (!process.env.GEMINI_API_KEY) console.warn("[ASSISTANT] GEMINI_API_KEY is not set; /api/assistant will return 503.");
+
 app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res) => {
   const message = text(req.body?.message, 1500);
   if (!message) throw httpError(400, "Message must contain 1–1500 characters.");
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw httpError(503, "The AI assistant is not configured yet. Add GEMINI_API_KEY in the server environment.");
+  if (!apiKey) {
+    console.error("[ASSISTANT] GEMINI_API_KEY is missing.");
+    throw httpError(503, AI_UNAVAILABLE_MESSAGE);
+  }
 
   const history = (Array.isArray(req.body?.history) ? req.body.history : [])
     .filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
@@ -999,12 +1016,10 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
       const providerMessage = payload.error?.message || "Unknown Gemini API error";
       console.error("Gemini API error:", response.status, providerMessage);
       if (response.status === 429) {
-        throw httpError(429, "Gemini-ის უფასო ლიმიტი ამოიწურა. გთხოვთ, მოგვიანებით სცადოთ.");
+        throw httpError(429, "AI ასისტენტის მოთხოვნების ლიმიტი ამოიწურა. გთხოვთ, მოგვიანებით სცადოთ.");
       }
-      if ([400, 401, 403].includes(response.status)) {
-        throw httpError(503, "Gemini API key ან API-ის კონფიგურაცია შესამოწმებელია.");
-      }
-      throw httpError(502, "Gemini დროებით მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ.");
+      // Provider failures (bad key, unknown model, outage) are not user errors; details stay in the server log above.
+      throw httpError(503, AI_UNAVAILABLE_MESSAGE);
     }
 
     const generatedText = payload.candidates?.[0]?.content?.parts
@@ -1013,7 +1028,7 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
       .trim();
     if (!generatedText) {
       console.error("Gemini returned no text:", payload.promptFeedback?.blockReason || "empty response");
-      throw httpError(502, "Gemini-მა პასუხი ვერ დააბრუნა. გთხოვთ, კითხვა თავიდან სცადოთ.");
+      throw httpError(503, "AI ასისტენტმა პასუხი ვერ გასცა. გთხოვთ, კითხვა თავიდან ჩამოაყალიბოთ.");
     }
 
     try {
@@ -1029,7 +1044,7 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
   } catch (error) {
     if (error.status) throw error;
     console.error("Gemini request failed:", error.message);
-    throw httpError(502, "Gemini დროებით მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ.");
+    throw httpError(503, AI_UNAVAILABLE_MESSAGE);
   }
 
   if (result.type === "feedback") {
@@ -1313,12 +1328,22 @@ app.get("/about", (_req, res) => {
   res.type("html").send(seoShell({ title, description, path: "/about", body }));
 });
 
+// Unknown routes return a generic 404 instead of Express's "Cannot GET /path" page.
+app.use((req, res) => {
+  if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Not found." });
+  res.status(404).type("text/plain; charset=utf-8").send("Not found");
+});
+
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
-  if (status >= 500) console.error("Request failed:", req.method, req.originalUrl, error);
+  const requestId = crypto.randomUUID();
+  if (status >= 500) console.error("Request failed:", requestId, req.method, req.path, error);
   res.status(status).json({
-    error: status >= 500 ? "The server could not complete the request. Please try again." : (error.message || "Request failed.")
+    error: status >= 500
+      ? "სერვერზე დროებითი შეცდომა მოხდა. გთხოვთ, სცადოთ თავიდან. (A server error occurred. Please try again.)"
+      : (error.message || "Request failed."),
+    requestId
   });
 });
 

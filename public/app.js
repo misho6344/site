@@ -906,7 +906,9 @@ async function renderRelatedMovies(currentMovie) {
         throw error;
       });
     }
-    const data = await relatedCatalogPromise;
+    // Never leave the loading placeholder on screen indefinitely if the catalogue request stalls.
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("related-movies-timeout")), 10000));
+    const data = await Promise.race([relatedCatalogPromise, timeout]);
     if (String(currentMovie?.id || "") !== movieId || $("relatedMovies") !== root) return;
     const candidates = [
       ...(Array.isArray(data.popular) ? data.popular : []),
@@ -930,14 +932,14 @@ async function renderRelatedMovies(currentMovie) {
     const ordered = [...sameGenre, ...movies.filter(movie => !sameGenre.includes(movie))].slice(0, 6);
 
     if (!ordered.length) {
-      root.innerHTML = '<a class="btn ghost" href="/movies">Browse all movies</a>';
+      root.innerHTML = '<div class="state">No related movies found. <a href="/movies">Browse all movies</a></div>';
       return;
     }
     if (String(currentMovie?.id || "") !== movieId || $("relatedMovies") !== root) return;
     root.innerHTML = ordered.map(movie => cardHTML(movie)).join("");
   } catch {
     const target = $("relatedMovies");
-    if (target) target.innerHTML = '<a class="btn ghost" href="/movies">Browse all movies</a>';
+    if (target) target.innerHTML = '<div class="state">Related movies are unavailable right now. <a href="/movies">Browse all movies</a></div>';
   }
 }
 
@@ -957,10 +959,12 @@ async function showMovie(id, autoplay) {
     updatePageSeo({title:(m.title_ka?m.title_ka+" ("+m.title_en+")":m.title_en)+" — NoAdFrame",description:String(m.description||m.title_en+" — discover movie details, cast, genre and IMDb information on NoAdFrame.").replace(/\s+/g," ").slice(0,300),path:canonicalPath,image:safeUrl(m.poster_url)||"/assets/logo.png",structuredData:movieStructuredData(m,canonicalPath)});
     const back = safeUrl(m.backdrop_url) || safeUrl(m.poster_url);
     const cover = safeUrl(m.backdrop_url) || safeUrl(m.poster_url);
+    // Titles without a playable source show a single "coming soon" state instead of a play button that only errors.
+    const playable = Boolean(safeUrl(m.video_url));
     view.innerHTML = `
       ${back ? `<div class="detail-back"><img src="${esc(back)}" alt=""></div>` : ""}
       <div class="detail">
-        <div class="poster" id="posterPlay" role="button" tabindex="0" aria-label="Play ${esc(m.title_en)}">${posterImg(m)}<div class="play"><span>▶</span></div></div>
+        <div class="poster${playable ? "" : " is-unavailable"}" ${playable ? `id="posterPlay" role="button" tabindex="0" aria-label="Play ${esc(m.title_en)}"` : ""}>${posterImg(m)}${playable ? `<div class="play"><span>▶</span></div>` : `<div class="coming-soon-badge">Coming soon</div>`}</div>
         <div class="info">
           <h1>${esc(m.title_ka || m.title_en)}</h1>
           <div class="en">${esc(m.title_en)}</div>
@@ -979,13 +983,14 @@ async function showMovie(id, autoplay) {
         </div>
       </div>
       <div class="player" id="player">
-        <button class="player-cover" id="playerCover" type="button" aria-label="Play">${cover ? `<img src="${esc(cover)}" alt="">` : ""}<span class="big">▶</span></button>
+        ${playable
+          ? `<button class="player-cover" id="playerCover" type="button" aria-label="Play">${cover ? `<img src="${esc(cover)}" alt="">` : ""}<span class="big">▶</span></button>`
+          : `<div class="player-note">Coming soon — video not available yet.</div>`}
       </div>
       <section class="row related-movies" aria-labelledby="relatedMoviesTitle">
         <div class="row-head"><h2 id="relatedMoviesTitle">More Movies to Discover</h2><a href="/movies">See all movies</a></div>
         <div class="row-track" id="relatedMovies"><div class="state">Loading movies...</div></div>
       </section>
-    void renderRelatedMovies(m);
       <section class="comments" aria-labelledby="commentsTitle">
         <div class="comments-top"><div><h2 id="commentsTitle">Comments</h2><span class="count" id="commentCount"></span></div>
           <label class="count">Sort <select id="commentSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div>
@@ -996,6 +1001,7 @@ async function showMovie(id, autoplay) {
         </form>
         <div id="commentsList"></div>
       </section>`;
+    void renderRelatedMovies(m);
     const movieDescription = $("movieDescription");
     const descriptionToggle = $("descriptionToggle");
     if (movieDescription && descriptionToggle) {
@@ -1028,14 +1034,16 @@ async function showMovie(id, autoplay) {
     const seoFallback=$("seoMovieContent");if(seoFallback)seoFallback.remove();const routeFallback=$("seoRouteFallback");if(routeFallback)routeFallback.remove();
     $("commentSort").value = commentSort;
     const play = () => mountPlayer({ userInitiated: true });
-    $("posterPlay").addEventListener("click", play);
-    $("posterPlay").addEventListener("keydown", e => { if (e.key === "Enter") play(); });
+    if (playable) {
+      $("posterPlay").addEventListener("click", play);
+      $("posterPlay").addEventListener("keydown", e => { if (e.key === "Enter") play(); });
+      $("playerCover").addEventListener("click", play);
+    }
     const watchButton = $("watchBtn");
     if (watchButton) watchButton.addEventListener("click", play);
-    $("playerCover").addEventListener("click", play);
     $("commentSort").addEventListener("change", e => { commentSort = e.target.value; loadComments(); });
     $("commentForm").addEventListener("submit", postComment);
-    if (autoplay && !isMobilePlayer()) mountPlayer({ userInitiated: false });
+    if (autoplay && playable && !isMobilePlayer()) mountPlayer({ userInitiated: false });
     await loadComments();
   } catch (error) {
     view.innerHTML = `<div class="state">${esc(error.message)}</div>`;
@@ -1135,7 +1143,7 @@ async function route(){
  "reset-password":["Reset Password — NoAdFrame","Reset your NoAdFrame account password.","/",true]
  };
  if(view!=="movie"){const x=meta[view]||meta.home;updatePageSeo({title:x[0],description:x[1],path:x[2],noindex:!!x[3]});}
- if(location.pathname==="/"&&["movies","genres","about"].includes(parts[0]))history.replaceState(null,"","/"+parts[0]);
+ if(["movies","genres","about"].includes(parts[0])&&(location.pathname==="/"||location.pathname==="/"+parts[0]))history.replaceState(null,"","/"+parts[0]+location.search);
  document.querySelectorAll(".view").forEach(el=>{el.hidden=el.dataset.view!==view;});
  document.querySelectorAll("[data-nav]").forEach(a=>a.classList.toggle("active",a.dataset.nav===(view==="movie"?"movies":view)));
  // Show the app shell immediately; data fills the visible page in the background.
