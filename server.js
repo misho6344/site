@@ -1170,7 +1170,7 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
 
   const name = m.title_ka ? m.title_ka + " (" + m.title_en + ")" : m.title_en;
   // A Georgian-dubbed label is added only when this movie has an active video source.
-  const hasGeorgianAudio = Boolean(m.video_url || Number(m.has_video_source));
+  const hasGeorgianAudio = Boolean(m.video_url);
   const details = [
     m.release_year ? String(m.release_year) : "",
     m.imdb_rating ? "IMDb " + m.imdb_rating : "",
@@ -1234,7 +1234,7 @@ app.get("/movies", wrap(async (_req, res) => {
   let movieLinks = "";
   if (databaseReady) {
     const [movies] = await pool.query(
-      "SELECT id, title_en, title_ka, release_year, imdb_rating, genre, description, poster_url, video_url, has_video_source FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC LIMIT 100"
+      "SELECT id, title_en, title_ka, release_year, imdb_rating, genre, description, poster_url, video_url FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC LIMIT 100"
     );
     movieLinks = movies.map(movie => {
       const route = "/movies/" + movie.id + "/" + seoSlug(movie.title_en || movie.title_ka);
@@ -1250,7 +1250,7 @@ app.get("/movies", wrap(async (_req, res) => {
         ? '<img src="' + seoEsc(movie.poster_url) + '" alt="' + seoEsc(name) + ' poster" width="90" height="135" loading="lazy">'
         : "";
       const summary = String(movie.description || "").replace(/\s+/g, " ").trim().slice(0, 240);
-      const hasGeorgianAudio = Boolean(movie.video_url || Number(movie.has_video_source));
+      const hasGeorgianAudio = Boolean(movie.video_url);
       return '<article class="seo-movie-item"><a href="' + seoEsc(route) + '">' + poster
         + '<h2>' + seoEsc(name) + (hasGeorgianAudio ? ' ქართულად' : '') + '</h2></a><p>' + seoEsc(facts) + '</p>'
         + (hasGeorgianAudio ? '<p>ქართულად გახმოვანებული ფილმი · qartulad</p>' : '')
