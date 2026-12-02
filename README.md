@@ -51,6 +51,19 @@
 | POST | `/api/assistant` | საჯარო, შეზღუდული |
 | POST/DELETE | `/api/admin/movies` | ადმინი |
 
+### `GET /api/movies` პარამეტრები
+
+| პარამეტრი | მნიშვნელობა |
+|---|---|
+| `q` | ძიება სათაურით (`title_en`, `title_ka`) ან IMDb ID-ით (`tt...`). ცარიელი მნიშვნელობა ფილტრს არ ამატებს. |
+| `genre` | ჟანრის ნაწილობრივი დამთხვევა |
+| `year` | გამოშვების წელი, 1888–2200 |
+| `minRating` | მინიმალური IMDb რეიტინგი, 0–10 |
+| `sort` | `newest` (default), `rating`, `year`, `popular`, `title`; უცნობი მნიშვნელობა → `newest` |
+| `page`, `limit` | პაგინაცია; `limit` მაქსიმუმ 100 (default 24); არასწორი მნიშვნელობა → 400 |
+
+პასუხი: `{ page, limit, total, totalPages, movies: [...] }`. უცნობი ფილტრის მნიშვნელობები (არასწორი `year` ან `minRating`) → 400.
+
 ## ფაილები
 
 - `server.js` — API და სტატიკური ფაილები
