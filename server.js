@@ -964,18 +964,11 @@ CATALOG (title | Georgian title | year | IMDb | genres):
 ${catalog || "(the catalog is currently empty)"}`;
 }
 
-// Shown to visitors for any assistant failure. Provider and configuration details are logged server-side only.
-const AI_UNAVAILABLE_MESSAGE = "AI ასისტენტი ამჟამად მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ. (The AI assistant is temporarily unavailable. Please try again later.)";
-if (!process.env.GEMINI_API_KEY) console.warn("[ASSISTANT] GEMINI_API_KEY is not set; /api/assistant will return 503.");
-
 app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res) => {
   const message = text(req.body?.message, 1500);
   if (!message) throw httpError(400, "Message must contain 1–1500 characters.");
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    console.error("[ASSISTANT] GEMINI_API_KEY is missing.");
-    throw httpError(503, AI_UNAVAILABLE_MESSAGE);
-  }
+  if (!apiKey) throw httpError(503, "The AI assistant is not configured yet. Add GEMINI_API_KEY in the server environment.");
 
   const history = (Array.isArray(req.body?.history) ? req.body.history : [])
     .filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
@@ -1016,10 +1009,12 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
       const providerMessage = payload.error?.message || "Unknown Gemini API error";
       console.error("Gemini API error:", response.status, providerMessage);
       if (response.status === 429) {
-        throw httpError(429, "AI ასისტენტის მოთხოვნების ლიმიტი ამოიწურა. გთხოვთ, მოგვიანებით სცადოთ.");
+        throw httpError(429, "Gemini-ის უფასო ლიმიტი ამოიწურა. გთხოვთ, მოგვიანებით სცადოთ.");
       }
-      // Provider failures (bad key, unknown model, outage) are not user errors; details stay in the server log above.
-      throw httpError(503, AI_UNAVAILABLE_MESSAGE);
+      if ([400, 401, 403].includes(response.status)) {
+        throw httpError(503, "Gemini API key ან API-ის კონფიგურაცია შესამოწმებელია.");
+      }
+      throw httpError(502, "Gemini დროებით მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ.");
     }
 
     const generatedText = payload.candidates?.[0]?.content?.parts
@@ -1028,7 +1023,7 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
       .trim();
     if (!generatedText) {
       console.error("Gemini returned no text:", payload.promptFeedback?.blockReason || "empty response");
-      throw httpError(503, "AI ასისტენტმა პასუხი ვერ გასცა. გთხოვთ, კითხვა თავიდან ჩამოაყალიბოთ.");
+      throw httpError(502, "Gemini-მა პასუხი ვერ დააბრუნა. გთხოვთ, კითხვა თავიდან სცადოთ.");
     }
 
     try {
@@ -1044,7 +1039,7 @@ app.post("/api/assistant", assistantLimiter, optionalAuth, wrap(async (req, res)
   } catch (error) {
     if (error.status) throw error;
     console.error("Gemini request failed:", error.message);
-    throw httpError(503, AI_UNAVAILABLE_MESSAGE);
+    throw httpError(502, "Gemini დროებით მიუწვდომელია. გთხოვთ, მოგვიანებით სცადოთ.");
   }
 
   if (result.type === "feedback") {

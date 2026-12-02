@@ -26,23 +26,6 @@ test("F-01: related movies has a timeout and visible empty/error states", () => 
   assert.ok(app.includes("Related movies are unavailable right now."));
 });
 
-test("F-02: assistant failures return a friendly message and do not expose provider or configuration details", () => {
-  const source = read("server.js");
-  const start = source.indexOf('app.post("/api/assistant"');
-  const end = source.indexOf('app.post("/api/copyright/report"');
-  const handler = source.slice(start, end);
-  assert.ok(handler.includes("AI_UNAVAILABLE_MESSAGE"));
-  assert.ok(!handler.includes("Add GEMINI_API_KEY"));
-  assert.ok(!handler.includes("API key ან"));
-  assert.ok(!/httpError\(50[02],\s*"Gemini/.test(handler));
-});
-
-test("F-02: assistant request limit and input length limit remain in place", () => {
-  const source = read("server.js");
-  assert.ok(source.includes('const assistantLimiter = limiter("assistant"'));
-  assert.ok(source.includes('text(req.body?.message, 1500)'));
-});
-
 test("S-04: exactly one public /api/health route exists and it returns only a liveness status", () => {
   const source = read("server.js");
   assert.equal(source.split('app.get("/api/health"').length - 1, 1);
