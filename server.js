@@ -1230,7 +1230,7 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
 }));
 app.get("/movies", wrap(async (_req, res) => {
   const title = "ფილმები ქართულად | Filmebi Qartulad — NoAdFrame";
-  const description = "ფილმები ქართულად და ქართულად გახმოვანებული ფილმები — მოძებნე ფილმი სახელით, ჟანრით ან წლით. Filmebi qartulad on NoAdFrame.";
+  const description = "ფილმები ქართულად და ქართულად გახმოვანებული ფილმები — NoAdFrame-ზე ნახე ფილმები, მათ შორის AI-ის დახმარებით გახმოვანებული ნამუშევრებიც. მოძებნე ფილმი სახელით, ჟანრით ან წლით. Filmebi qartulad.";
   let movieLinks = "";
   if (databaseReady) {
     const [movies] = await pool.query(
