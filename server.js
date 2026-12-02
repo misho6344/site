@@ -1169,6 +1169,8 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   if (req.path !== route) return res.redirect(301, route);
 
   const name = m.title_ka ? m.title_ka + " (" + m.title_en + ")" : m.title_en;
+  // A Georgian-dubbed label is added only when this movie has an active video source.
+  const hasGeorgianAudio = Boolean(m.video_url || Number(m.has_video_source));
   const details = [
     m.release_year ? String(m.release_year) : "",
     m.imdb_rating ? "IMDb " + m.imdb_rating : "",
@@ -1177,10 +1179,11 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   const summary = String(m.description || name + " — movie details, cast and IMDb information on NoAdFrame.")
     .replace(/\s+/g, " ").trim().slice(0, 280);
   const titleParts = [m.title_ka || m.title_en, m.title_ka ? "(" + m.title_en + ")" : "", m.release_year || ""].filter(Boolean);
-  const seoTitle = titleParts.join(" ") + " — NoAdFrame";
+  const seoTitle = titleParts.join(" ") + (hasGeorgianAudio ? " ქართულად | qartulad" : "") + " — NoAdFrame";
   const plotForSnippet = String(m.description || "ფილმის აღწერა, მსახიობები და დეტალები").replace(/\s+/g, " ").trim();
   const snippetFacts = [m.genre || "", m.imdb_rating ? "IMDb " + Number(m.imdb_rating).toFixed(1) : ""].filter(Boolean).join(" · ");
-  const desc = (name + " — " + plotForSnippet + (snippetFacts ? " · " + snippetFacts : "") + " · NoAdFrame-ზე").slice(0, 160);
+  const languagePhrase = hasGeorgianAudio ? " ქართულად გახმოვანებული ფილმი (qartulad)." : "";
+  const desc = (name + languagePhrase + " — " + plotForSnippet + (snippetFacts ? " · " + snippetFacts : "") + " · NoAdFrame-ზე").slice(0, 160);
 
   const graph = {
     "@context": "https://schema.org",
@@ -1209,7 +1212,8 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   const poster = m.poster_url && isHttpUrl(m.poster_url)
     ? '<img src="' + seoEsc(m.poster_url) + '" alt="' + seoEsc(name) + ' poster" width="240" height="360">'
     : "";
-  const body = '<section id="seoMovieContent"><h1>' + seoEsc(name) + '</h1>' + poster
+  const body = '<section id="seoMovieContent"><h1>' + seoEsc(name) + (hasGeorgianAudio ? ' ქართულად' : '') + '</h1>' + poster
+    + (hasGeorgianAudio ? '<p>უყურე ' + seoEsc(name) + '-ს ქართულად გახმოვანებულ ვერსიას NoAdFrame-ზე (qartulad).</p>' : '')
     + '<p>' + seoEsc(summary) + '</p><p>' + seoEsc(details) + '</p>'
     + (m.director ? '<p>Director: ' + seoEsc(m.director) + '</p>' : "")
     + (m.actors ? '<p>Cast: ' + seoEsc(m.actors) + '</p>' : "")
@@ -1225,12 +1229,12 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   }));
 }));
 app.get("/movies", wrap(async (_req, res) => {
-  const title = "Browse Movies — NoAdFrame";
-  const description = "Browse movies by title, genre, year and IMDb rating.";
+  const title = "ფილმები ქართულად | Filmebi Qartulad — NoAdFrame";
+  const description = "ფილმები ქართულად და ქართულად გახმოვანებული ფილმები — მოძებნე ფილმი სახელით, ჟანრით ან წლით. Filmebi qartulad on NoAdFrame.";
   let movieLinks = "";
   if (databaseReady) {
     const [movies] = await pool.query(
-      "SELECT id, title_en, title_ka, release_year, imdb_rating, genre, description, poster_url FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC LIMIT 100"
+      "SELECT id, title_en, title_ka, release_year, imdb_rating, genre, description, poster_url, video_url, has_video_source FROM movies WHERE (title_en IS NOT NULL AND TRIM(title_en) <> '') OR (title_ka IS NOT NULL AND TRIM(title_ka) <> '') ORDER BY views DESC, id DESC LIMIT 100"
     );
     movieLinks = movies.map(movie => {
       const route = "/movies/" + movie.id + "/" + seoSlug(movie.title_en || movie.title_ka);
@@ -1246,13 +1250,15 @@ app.get("/movies", wrap(async (_req, res) => {
         ? '<img src="' + seoEsc(movie.poster_url) + '" alt="' + seoEsc(name) + ' poster" width="90" height="135" loading="lazy">'
         : "";
       const summary = String(movie.description || "").replace(/\s+/g, " ").trim().slice(0, 240);
+      const hasGeorgianAudio = Boolean(movie.video_url || Number(movie.has_video_source));
       return '<article class="seo-movie-item"><a href="' + seoEsc(route) + '">' + poster
-        + '<h2>' + seoEsc(name) + '</h2></a><p>' + seoEsc(facts) + '</p>'
+        + '<h2>' + seoEsc(name) + (hasGeorgianAudio ? ' ქართულად' : '') + '</h2></a><p>' + seoEsc(facts) + '</p>'
+        + (hasGeorgianAudio ? '<p>ქართულად გახმოვანებული ფილმი · qartulad</p>' : '')
         + (summary ? '<p>' + seoEsc(summary) + '</p>' : "")
         + '</article>';
     }).join("");
   }
-  const body = "<section id='seoRouteFallback'><h1>Browse Movies</h1>"
+  const body = "<section id='seoRouteFallback'><h1>ფილმები ქართულად — Filmebi Qartulad</h1>"
     + "<p>" + seoEsc(description) + "</p>"
     + (movieLinks ? "<div class='seo-movie-list'>" + movieLinks + "</div>" : "")
     + "</section>";
