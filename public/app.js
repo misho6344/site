@@ -803,7 +803,7 @@ function renderPlayerSource(box, movie, source, { userInitiated = false, delayed
   // A viewer who pressed play should get buffering ahead of time, so seeking does not stall.
   const preload = userInitiated ? "auto" : "metadata";
   box.innerHTML = source.type === "video"
-    ? `<video class="player-media" controls playsinline webkit-playsinline preload="${preload}" src="${esc(source.src)}"></video>`
+    ? `<video class="player-media" controls playsinline webkit-playsinline preload="${preload}" fetchpriority="high" src="${esc(source.src)}"></video>`
     : `<iframe class="player-media" loading="eager" src="${esc(source.src)}" title="${esc(movie.title_en)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 
   if (isMobilePlayer()) {
