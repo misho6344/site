@@ -15,6 +15,7 @@ const { SESSION_COOKIE, CSRF_COOKIE, cookieOptions, parseCookies, createResetTok
 const { createPool, initSchema, withDatabaseRetry, getTransientConnectionCode } = require("./lib/db");
 const { createFailoverRouter } = require("./lib/database-failover");
 const { upsertMovie, httpError } = require("./lib/movies");
+const { toPublicMovie } = require("./lib/public-movie");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -231,6 +232,7 @@ const commentLimiter = limiter("comments", 10 * 60 * 1000, 20, "You are commenti
 const assistantLimiter = limiter("assistant", 5 * 60 * 1000, 6, "The assistant request limit has been reached. Please wait a few minutes.");
 const archiveVideoLimiter = limiter("archive-video", 60 * 1000, 10, "Too many video metadata requests. Please try again shortly.");
 const movieViewLimiter = limiter("movie-view", 60 * 60 * 1000, 60, "Too many video view requests. Please try again later.");
+const movieSourceLimiter = limiter("movie-source", 60 * 1000, 30, "Too many playback requests. Please try again shortly.");
 const archiveVideoCache = new Map();
 const catalogueLimiter = limiter("catalogue", 60 * 1000, 60, "Too many catalogue requests. Please try again shortly.");
 const copyrightReportLimiter = limiter("copyright-report", 60 * 60 * 1000, 5, "Too many copyright reports. Please try again later.");
@@ -406,9 +408,10 @@ app.post("/api/client-errors", clientErrorReportLimiter, wrap(async (req, res) =
 const RETIRED_VIDEO_IMDB_IDS = new Set();
 
 function suppressRetiredVideos(rows) {
+  // Every public movie list/detail goes through here, so the raw source URL is never returned in bulk.
   return rows.map((row) => {
-    if (!RETIRED_VIDEO_IMDB_IDS.has(String(row.imdb_id || ""))) return row;
-    return { ...row, video_url: null, video_type: null, has_video_source: 0 };
+    if (!RETIRED_VIDEO_IMDB_IDS.has(String(row.imdb_id || ""))) return toPublicMovie(row);
+    return toPublicMovie({ ...row, video_url: null, video_type: null });
   });
 }
 
@@ -551,7 +554,7 @@ app.get("/api/site-banners",wrap(async(_req,res)=>{
   const [rows]=await pool.query("SELECT b.id AS banner_id,b.image_url,b.image_data IS NOT NULL AS has_image,b.sort_order,m.id AS movie_id,m.imdb_id,m.title_en,m.title_ka,m.release_year,m.imdb_rating,m.genre,m.director,m.actors,m.poster_url,m.backdrop_url,m.video_url,m.video_type,m.description,m.video_views,UNIX_TIMESTAMP(b.updated_at)*1000 AS version FROM site_banners b JOIN movies m ON m.id=b.movie_id WHERE b.is_active=1 ORDER BY b.sort_order ASC,b.id ASC LIMIT 12");
   const banners=rows.map(row=>{
     const version=Number(row.version||Date.now());
-    return {...row,id:Number(row.movie_id),banner_id:Number(row.banner_id),banner_image_url:row.image_url||(row.has_image?SEO_BASE+"/api/site-banners/"+Number(row.banner_id)+"/image?v="+version:""),sort_order:Number(row.sort_order)||0};
+    return {...toPublicMovie(row),id:Number(row.movie_id),banner_id:Number(row.banner_id),banner_image_url:row.image_url||(row.has_image?SEO_BASE+"/api/site-banners/"+Number(row.banner_id)+"/image?v="+version:""),sort_order:Number(row.sort_order)||0};
   }).filter(row=>row.banner_image_url);
   res.set({"Cache-Control":"no-store, no-cache, must-revalidate","Pragma":"no-cache"});
   res.json({banners});
@@ -788,7 +791,7 @@ async function getHomepageMovieSection(key,defaultRows){
   );
   const byId=new Map(rows.map(movie=>[Number(movie.id),movie]));
   const curated=suppressRetiredVideos(ids.map(id=>byId.get(id)).filter(Boolean));
-  return curated.length?curated:defaultRows;
+  return curated.length?curated:suppressRetiredVideos(defaultRows);
 }
 app.get("/api/movies/categories", wrap(async (_req, res) => {
   const now = Date.now();
@@ -853,6 +856,20 @@ app.get("/api/movies/:id", wrap(async (req, res) => {
   const [rows] = await pool.query("SELECT m.* FROM movies m WHERE id = ?", [id]);
   if (!rows.length) throw httpError(404, "Movie not found.");
   res.json({ movie: suppressRetiredVideos(rows)[0] });
+}));
+
+// The raw source URL is returned only for one title, on an explicit play request.
+app.get("/api/movies/:id/source", movieSourceLimiter, wrap(async (req, res) => {
+  const id = requireNumericId(req);
+  const [rows] = await pool.query("SELECT id, imdb_id, video_url, video_type FROM movies WHERE id = ?", [id]);
+  if (!rows.length) throw httpError(404, "Movie not found.");
+  const row = rows[0];
+  const videoUrl = String(row.video_url || "").trim();
+  if (!videoUrl || RETIRED_VIDEO_IMDB_IDS.has(String(row.imdb_id || ""))) {
+    throw httpError(409, "A playable video is not available for this movie.");
+  }
+  res.set("Cache-Control", "no-store");
+  res.json({ video_url: videoUrl, video_type: row.video_type || null });
 }));
 
 app.post("/api/movies/:id/view", movieViewLimiter, wrap(async (req, res) => {
@@ -1272,7 +1289,7 @@ app.get("/movies", wrap(async (_req, res) => {
     + "<p>" + seoEsc(description) + "</p>"
     + (movieLinks ? "<div class='seo-movie-list'>" + movieLinks + "</div>" : "")
     + "</section>";
-  res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   res.type("html").send(seoShell({ title, description, path: "/movies", body }));
 }));
 app.get("/genres", wrap(async (_req, res) => {

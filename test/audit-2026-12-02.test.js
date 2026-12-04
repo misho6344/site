@@ -71,7 +71,7 @@ test("U-02: /movies#/movies is normalised to the clean path", () => {
 
 test("U-01: titles without a playable source show a coming-soon state instead of a play button", () => {
   const app = read("public/app.js");
-  assert.ok(app.includes("const playable = Boolean(safeUrl(m.video_url));"));
+  assert.ok(app.includes("const playable = hasPlayableSource(m);"));
   assert.ok(app.includes("Coming soon — video not available yet."));
   assert.ok(app.includes("if (playable) {"));
 });

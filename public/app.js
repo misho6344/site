@@ -210,6 +210,31 @@ function localVideoArt(movie) {
   const hasVideo = !!(movie && (movie.has_video_source || safeUrl(movie.video_url)));
   return hasVideo || LOCAL_VIDEO_ART_IDS.has(id) ? LOCAL_VIDEO_ART[id] || null : null;
 }
+// Lists report playability with has_video_source; the raw source URL is fetched only when a title is played.
+function hasPlayableSource(m) {
+  return Boolean(m && (Number(m.has_video_source) === 1 || safeUrl(m.video_url)));
+}
+const movieSourceRequests = new Map();
+function ensureMovieSource(movie) {
+  const known = safeUrl(movie.video_url);
+  if (known) return Promise.resolve(known);
+  const key = String(movie.id);
+  if (!movieSourceRequests.has(key)) {
+    const request = api(`/api/movies/${key}/source`)
+      .then(data => {
+        const url = safeUrl(data.video_url);
+        if (url) {
+          movie.video_url = url;
+          if (data.video_type) movie.video_type = data.video_type;
+        }
+        return url;
+      })
+      .catch(() => null)
+      .finally(() => movieSourceRequests.delete(key));
+    movieSourceRequests.set(key, request);
+  }
+  return movieSourceRequests.get(key);
+}
 function imdbBadge(m) {
   return m.imdb_rating != null ? `<span class="imdb">IMDb ${Number(m.imdb_rating).toFixed(1)}</span>` : `<span class="imdb none">IMDb N/A</span>`;
 }
@@ -225,7 +250,7 @@ function posterImg(m) {
 function cardHTML(m, headingLevel = 3) {
   const headingTag = headingLevel === 2 ? "h2" : "h3";
   // A movie is available only when the public API exposes a usable video URL.
-  const hasVideo = !!safeUrl(m.video_url);
+  const hasVideo = hasPlayableSource(m);
   const href = moviePath(m);
   return `<a class="card${hasVideo ? " has-video" : " coming-soon"}" href="${href}" aria-label="${esc(m.title_en)}">
     <div class="poster">${posterImg(m)}${imdbBadge(m)}<div class="play"><span>▶</span></div>${hasVideo ? "" : '<div class="coming-soon-ribbon">SOON</div>'}</div>
@@ -325,13 +350,6 @@ async function showHome() {
       <section class="row"><div class="row-head"><h2>${title}</h2><a href="#/movies" data-sort="${sort}">See all</a></div>
       <div class="row-track">${list.map(cardHTML).join("")}</div></section>`).join("");
 
-    // Archive metadata is not needed for browsing; warm one source only after the first paint.
-    const warmSources = () => warmArchiveVideoSources(all, 1);
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(warmSources, { timeout: 4000 });
-    } else {
-      window.setTimeout(warmSources, 1500);
-    }
 
     const bannerData = await bannerPromise;
     const configured = Array.isArray(bannerData.banners) ? bannerData.banners : [];
@@ -386,7 +404,7 @@ function heroSlideHTML(m, active = true) {
   const rawBg = safeUrl(m.banner_image_url) || localArt?.backdrop || aiBanner || safeUrl(m.backdrop_url) || safeUrl(m.poster_url);
   const bg = tmdbImageVariant(rawBg, 780);
   const bgSrcSet = tmdbImageSrcSet(rawBg, [780, 1280]);
-  const playable = !!safeUrl(m.video_url);
+  const playable = hasPlayableSource(m);
   const playHref = playable ? `${moviePath(m)}?play=1` : moviePath(m);
   const playLabel = playable ? (m.video_type === "trailer" ? "▶ Watch Trailer" : "▶ Watch Movie") : "View Details";
   return `<section class="hero hero-slide${active ? " active" : ""}">
@@ -435,14 +453,24 @@ async function loadCatalog() {
   try {
     const data = await api(`/api/movies?${params}`);
     rememberMovies(data.movies);
-    warmArchiveVideoSources(data.movies.slice(0, 8), 2);
     state.page = data.page; state.totalPages = data.totalPages;
     $("movieCount").textContent = `${data.total} movie${data.total === 1 ? "" : "s"}`;
     $("movieGrid").innerHTML = data.movies.length ? data.movies.map(movie => cardHTML(movie, 2)).join("") : `<div class="state">No movies match your search.</div>`;
+    checkCatalogueConsistency(data);
     renderPagination();
   } catch (error) {
     $("movieGrid").innerHTML = `<div class="state">${esc(error.message)}</div>`;
     $("pagination").innerHTML = "";
+  }
+}
+// The API total and the number of rendered cards must agree. A mismatch (stale cache,
+// partial response, client bug) is reported to the server log instead of failing silently.
+function checkCatalogueConsistency(data) {
+  const limit = Number(data.limit) || 24;
+  const expected = Math.max(0, Math.min(limit, Number(data.total) - (Number(data.page) - 1) * limit));
+  const rendered = $("movieGrid")?.querySelectorAll(".card").length ?? 0;
+  if (rendered !== expected) {
+    reportBrowserError("catalogue-mismatch", new Error(`Rendered ${rendered} cards; API reported ${expected} for this page (total ${data.total}).`));
   }
 }
 function renderPagination() {
@@ -662,19 +690,6 @@ function showArchiveVideoError(box, movie, identifier, message) {
   if (isMobilePlayer()) addMobilePlayerFullscreen(box);
 }
 
-function warmArchiveVideoSources(movies, maxCount = 3) {
-  const seen = new Set();
-  for (const movie of movies || []) {
-    const url = safeUrl(movie?.video_url);
-    if (!url) continue;
-    const embed = embedFor(url);
-    if (embed?.type !== "archive" || seen.has(embed.identifier)) continue;
-    seen.add(embed.identifier);
-    void resolveArchiveVideo(embed.identifier);
-    if (seen.size >= maxCount) break;
-  }
-}
-
 function exitMobilePlayerFullscreen(box = $("player")) {
   if (box) {
     box.classList.remove("player-mobile-fullscreen");
@@ -767,6 +782,23 @@ function startVideoPlayback(box, video) {
   }
 }
 
+// Large Archive.org files can take several seconds before the browser knows their duration.
+// Say so in the player instead of leaving a blank frame.
+function watchVideoLoading(box, video) {
+  const SLOW_LOAD_MS = 12000;
+  const timer = setTimeout(() => {
+    if (!box.contains(video) || video.readyState >= 1 || video.error) return;
+    const note = document.createElement("div");
+    note.className = "player-slow-note";
+    note.setAttribute("role", "status");
+    note.textContent = "ვიდეო ჩაიტვირთება... ფაილი დიდია და პირველი წამები შეიძლება დაგვიანდეს.";
+    box.append(note);
+  }, SLOW_LOAD_MS);
+  const clear = () => { clearTimeout(timer); box.querySelector(".player-slow-note")?.remove(); };
+  video.addEventListener("loadedmetadata", clear, { once: true });
+  video.addEventListener("error", clear, { once: true });
+}
+
 function renderPlayerSource(box, movie, source, { userInitiated = false, delayed = false } = {}) {
   // A viewer who pressed play should get buffering ahead of time, so seeking does not stall.
   const preload = userInitiated ? "auto" : "metadata";
@@ -780,6 +812,7 @@ function renderPlayerSource(box, movie, source, { userInitiated = false, delayed
 
   const video = box.querySelector("video");
   if (video) {
+    watchVideoLoading(box, video);
     video.addEventListener("play", () => recordMovieView(movie), { once: true });
     if (source.archiveId) video.dataset.archiveId = source.archiveId;
     // Do not replace an unsupported video with an Archive iframe that can
@@ -836,9 +869,24 @@ function renderPlayerSource(box, movie, source, { userInitiated = false, delayed
   if (!isMobilePlayer()) box.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function mountPlayer({ userInitiated = false } = {}) {
+function mountPlayer({ userInitiated = false, delayed = false } = {}) {
   const box = $("player");
   const movie = currentMovie;
+  if (box && movie && !safeUrl(movie.video_url) && hasPlayableSource(movie)) {
+    document.body.classList.add("player-open");
+    box.innerHTML = '<div class="player-loading"><span></span><p>Preparing video…</p></div>';
+    if (isMobilePlayer()) addMobilePlayerFullscreen(box);
+    ensureMovieSource(movie).then(url => {
+      if (!currentMovie || String(currentMovie.id) !== String(movie.id) || $("player") !== box) return;
+      if (!url) {
+        box.innerHTML = `<div class="player-note"><p>Video source could not be loaded. Please try again later.</p></div>`;
+        return;
+      }
+      // The lookup was async, so mobile browsers need a fresh tap before playback starts.
+      mountPlayer({ userInitiated, delayed: userInitiated || delayed });
+    });
+    return;
+  }
   const url = movie && safeUrl(movie.video_url);
   const embed = url && embedFor(url);
   if (!box || !embed) {
@@ -857,7 +905,7 @@ function mountPlayer({ userInitiated = false } = {}) {
         src: cachedUrl,
         originalSrc: archiveVideoOriginals.get(embed.identifier),
         archiveId: embed.identifier
-      }, { userInitiated });
+      }, { userInitiated, delayed });
       return;
     }
 
@@ -890,7 +938,7 @@ function mountPlayer({ userInitiated = false } = {}) {
     return;
   }
 
-  renderPlayerSource(box, movie, embed, { userInitiated });
+  renderPlayerSource(box, movie, embed, { userInitiated, delayed });
 }
 
 let relatedCatalogPromise = null;
@@ -950,8 +998,13 @@ async function showMovie(id, autoplay) {
     const cachedMovie = movieCache.get(String(id));
     const { movie: m } = cachedMovie ? { movie: cachedMovie } : await api(`/api/movies/${id}`);
     rememberMovies([m]);
-    const archiveEmbed = safeUrl(m.video_url) ? embedFor(m.video_url) : null;
-    if (archiveEmbed?.type === "archive") void resolveArchiveVideo(archiveEmbed.identifier);
+    if (hasPlayableSource(m)) {
+      // Fetch the source ahead of time so the first play does not wait for the lookup.
+      void ensureMovieSource(m).then(url => {
+        const archiveEmbed = url ? embedFor(url) : null;
+        if (archiveEmbed?.type === "archive") void resolveArchiveVideo(archiveEmbed.identifier);
+      });
+    }
     currentMovie = m;
     const canonicalPath=moviePath(m);
     const playRequested=new URLSearchParams(location.search).get("play")==="1"||autoplay;
@@ -960,7 +1013,7 @@ async function showMovie(id, autoplay) {
     const back = safeUrl(m.backdrop_url) || safeUrl(m.poster_url);
     const cover = safeUrl(m.backdrop_url) || safeUrl(m.poster_url);
     // Titles without a playable source show a single "coming soon" state instead of a play button that only errors.
-    const playable = Boolean(safeUrl(m.video_url));
+    const playable = hasPlayableSource(m);
     view.innerHTML = `
       ${back ? `<div class="detail-back"><img src="${esc(back)}" alt=""></div>` : ""}
       <div class="detail">
@@ -978,7 +1031,7 @@ async function showMovie(id, autoplay) {
             <button id="descriptionToggle" class="description-toggle" type="button" aria-controls="movieDescription" aria-expanded="false" hidden>Read more</button>
           </div>
           ${[m.poster_attribution,m.backdrop_attribution,m.video_attribution].filter(Boolean).length || safeUrl(m.video_license_url) ? `<div class="rights-credit"><button class="rights-credit-toggle" id="creditsToggle" type="button" aria-controls="movieCredits" aria-expanded="false"><span>Content credits</span><span class="credits-indicator" aria-hidden="true">+</span></button><div class="rights-credit-content" id="movieCredits" hidden>${[m.poster_attribution,m.backdrop_attribution,m.video_attribution].filter(Boolean).length ? `<p>${[m.poster_attribution,m.backdrop_attribution,m.video_attribution].filter(Boolean).map(esc).join("<br>")}</p>` : ""}${safeUrl(m.video_license_url) ? `<a href="${esc(safeUrl(m.video_license_url))}" target="_blank" rel="noopener noreferrer">Video licence</a>` : ""}</div></div>` : ""}
-          ${safeUrl(m.video_url) ? `<button class="btn solid" id="watchBtn" type="button">${m.video_type === "trailer" ? "▶ Watch Trailer" : "▶ Watch Movie"}</button>` : ""}
+          ${playable ? `<button class="btn solid" id="watchBtn" type="button">${m.video_type === "trailer" ? "▶ Watch Trailer" : "▶ Watch Movie"}</button>` : ""}
 
         </div>
       </div>
@@ -1299,7 +1352,7 @@ async function refreshVisibleMovieAvailability() {
       movies = data.movies || [];
     }
 
-    const availabilityById = new Map(movies.map(movie => [String(movie.id), !!safeUrl(movie.video_url)]));
+    const availabilityById = new Map(movies.map(movie => [String(movie.id), hasPlayableSource(movie)]));
     cards.forEach(card => {
       const match = card.getAttribute("href").match(/^\/movies\/(\d+)/);
       if (!match || !availabilityById.has(match[1])) return;
