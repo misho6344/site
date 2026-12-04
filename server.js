@@ -494,17 +494,20 @@ app.get("/api/archive-video", archiveVideoLimiter, wrap(async (req, res) => {
     const format = String(file.format || "").toLowerCase();
     const info = codecInfo(file);
     let value = 0;
-    if (/ge[-_ ]dubbed|georgian|geo[-_ ]dub/.test(name)) value += 1200;
-    if (info.h264) value += 900;
-    if (/\.ia\.mp4$/i.test(name)) value += 450;
-    if (/(?:^|[._-])512kb\.mp4$/i.test(name)) value += 300;
-    if (file.source === "derivative") value += 100;
+    // Preserve Georgian audio first; for the same language prefer Archive.org browser derivatives.
+    // Large source MP4s can overload slower CPUs/connections and make playback and seeking stutter.
+    if (/ge[-_ ]dubbed|georgian|geo[-_ ]dub/.test(name)) value += 3000;
+    if (/\.ia\.mp4$/i.test(name)) value += 1400;
+    if (/(?:^|[._-])512kb\.mp4$/i.test(name)) value += 1100;
+    if (info.h264) value += 650;
+    if (file.source === "derivative") value += 150;
     if (name.endsWith(".mp4")) value += 40;
     else if (name.endsWith(".m4v")) value += 30;
     else if (name.endsWith(".webm")) value += 25;
     else if (name.endsWith(".ogv")) value += 10;
     if (/mpeg4|webm|ogg/.test(format)) value += 10;
-    if (Number(file.size) > 0) value += Math.min(20, Math.log10(Number(file.size) + 1));
+    // File size is only a tie-breaker, not more important than playback compatibility.
+    if (Number(file.size) > 0) value += Math.min(5, Math.log10(Number(file.size) + 1));
     return value;
   };
 
