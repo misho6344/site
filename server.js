@@ -16,6 +16,7 @@ const { createPool, initSchema, withDatabaseRetry, getTransientConnectionCode } 
 const { createFailoverRouter } = require("./lib/database-failover");
 const { upsertMovie, httpError } = require("./lib/movies");
 const { toPublicMovie } = require("./lib/public-movie");
+const { buildMetaDescription, buildMovieSeoTitle } = require("./lib/seo");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1208,12 +1209,16 @@ app.get("/movies/:id/:slug?", wrap(async (req, res) => {
   ].filter(Boolean).join(" · ");
   const summary = String(m.description || name + " — movie details, cast and IMDb information on NoAdFrame.")
     .replace(/\s+/g, " ").trim().slice(0, 280);
-  const titleParts = [m.title_ka || m.title_en, m.title_ka ? "(" + m.title_en + ")" : "", m.release_year || ""].filter(Boolean);
-  const seoTitle = titleParts.join(" ") + (hasGeorgianAudio ? " ქართულად | qartulad" : "") + " — NoAdFrame";
+  // Keep the title concise and avoid repeating the full Georgian and English titles.
+  // The Georgian title remains visible in the H1 and page content.
+  const seoTitle = buildMovieSeoTitle(m);
   const plotForSnippet = String(m.description || "ფილმის აღწერა, მსახიობები და დეტალები").replace(/\s+/g, " ").trim();
   const snippetFacts = [m.genre || "", m.imdb_rating ? "IMDb " + Number(m.imdb_rating).toFixed(1) : ""].filter(Boolean).join(" · ");
-  const languagePhrase = hasGeorgianAudio ? " ქართულად გახმოვანებული ფილმი (qartulad)." : "";
-  const desc = (name + languagePhrase + " — " + plotForSnippet + (snippetFacts ? " · " + snippetFacts : "") + " · NoAdFrame-ზე").slice(0, 160);
+  const languagePhrase = hasGeorgianAudio ? "ქართულად გახმოვანებული ფილმი" : "";
+  const desc = buildMetaDescription(
+    [name, languagePhrase, plotForSnippet, snippetFacts, "NoAdFrame"].filter(Boolean).join(" — "),
+    name + " — ფილმის აღწერა, მსახიობები და დეტალები NoAdFrame-ზე."
+  );
 
   const graph = {
     "@context": "https://schema.org",
