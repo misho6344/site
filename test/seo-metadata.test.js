@@ -21,7 +21,7 @@ test("long meta descriptions stop at a complete sentence when possible", () => {
 test("long meta descriptions never cut a word in half", () => {
   const description = buildMetaDescription("A".repeat(70) + " " + "unusuallylongword".repeat(10));
   assert.ok(description.length <= 155);
-  assert.match(description, /\\.$/);
+  assert.match(description, /\.$/);
   assert.ok(!description.endsWith("unusuallylongwo."));
 });
 
